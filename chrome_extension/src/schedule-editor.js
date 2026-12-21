@@ -87,9 +87,10 @@
     // requested interval first so even late options (e.g. 24 hrs.) are mounted.
     input.focus({ preventScroll: true });
     input.click();
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, String(interval));
+    const query = interval === 0 ? "once" : String(interval);
+    const label = interval === 0 ? query : query + (interval === 1 ? " hr." : " hrs.");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, query);
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    const label = interval + (interval === 1 ? " hr." : " hrs.");
     const option = await waitFor(() => {
       const list = document.getElementById(input.getAttribute("aria-controls"));
       return Array.from(list?.querySelectorAll("[data-combobox-option]") || [])
@@ -107,7 +108,7 @@
     }, guard, "SmartFlow did not open this row’s planning editor.");
     const hour = editor.querySelector("select[id$='start-time']");
     const interval = editor.querySelector("input[id$='continue-every']");
-    if (!hour || !interval) throw new Error("This row does not offer a repeating schedule.");
+    if (!hour || !interval) throw new Error("This row does not offer schedule controls.");
     // Existing editable rows initialize locked in a React effect after the first render.
     const unlock = await waitFor(() => editor.querySelector("[aria-label='Unlock planning']"),
       guard, "The existing planning form did not finish loading.");

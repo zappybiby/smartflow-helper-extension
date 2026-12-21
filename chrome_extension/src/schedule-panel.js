@@ -50,7 +50,7 @@
 
     const hourLabel = h => (h % 12 || 12) + (h < 12 ? " AM" : " PM");
     const hour = addPicker("Start at", 0, 23, hourLabel);
-    const interval = addPicker("Interval", 1, 24, n => n + (n === 1 ? " hour" : " hours"));
+    const interval = addPicker("Interval", 0, 24, n => n === 0 ? "Once" : n + (n === 1 ? " hour" : " hours"));
     const colorLabel = createElement("label", { text: "Color" });
     const color = createElement("select", { attrs: { "aria-label": "Cell color" } });
     for (const swatch of window.SmartFlowRecurringColor.palette) color.add(new Option(swatch.name, swatch.name));
@@ -71,7 +71,9 @@
       colorLines.disabled = running || loading || !sheet;
       colorLabel.hidden = futureLabel.hidden = !coloring;
       color.disabled = running;
-      future.disabled = running || !sheet?.days || sheet.days.indexOf(sheet.sheet) >= sheet.days.length - 1;
+      const once = interval.value === "0";
+      if (once) future.checked = false;
+      future.disabled = running || once || !sheet?.days || sheet.days.indexOf(sheet.sheet) >= sheet.days.length - 1;
       summary.hidden = controls.hidden = actions.hidden = !picking;
       selectLines.disabled = running || loading || !sheet?.rows.length;
       cancel.disabled = running;

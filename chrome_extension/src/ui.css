@@ -688,13 +688,11 @@
   }
 }
 
-/* Keep the row names on the left accessible while selecting on the sheet. */
-#sf-helper-root.sf-helper-open .sf-helper-panel:has(.sf-helper-schedule:not([hidden])) {
-  position: fixed;
-  right: 12px;
-  bottom: 12px;
+#sf-helper-root.sf-helper-open:has(.sf-helper-schedule:not([hidden])) {
   width: min(336px, calc(100vw - 24px));
-  max-width: calc(100vw - 24px);
+}
+
+#sf-helper-root.sf-helper-open .sf-helper-panel:has(.sf-helper-schedule:not([hidden])) {
   height: auto;
   max-height: calc(100vh - 24px);
   overflow-y: auto;

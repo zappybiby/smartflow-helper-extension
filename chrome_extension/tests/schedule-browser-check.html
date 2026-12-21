@@ -44,13 +44,13 @@
     }
 
     heading.onclick = () => {
+      let frequency = row.frequency;
       const editor = open("simple-planning-dialog", null,
         '<a aria-label="Unlock planning"></a><select id="start-time" disabled></select>' +
         '<input id="continue-every" aria-controls="intervals" disabled>', el => {
           writes.push("plan " + id);
           row.syncing = true;
           const h = Number(el.querySelector("select").value);
-          const frequency = parseInt(el.querySelector("input").value, 10);
           setTimeout(() => {
             row.syncing = false;
             if (rejectSave) { row.error = true; return; }
@@ -62,15 +62,21 @@
       for (let i = 0; i < 24; i++) hour.add(new Option((i || 24) + ":00", String(i)));
       hour.value = String(new Date(row.start).getHours());
       const freq = editor.querySelector("input");
-      freq.value = row.frequency + " hrs.";
+      const label = value => value === 0 ? "once" : value + (value === 1 ? " hr." : " hrs.");
+      freq.value = label(frequency);
       editor.querySelector("a").onclick = () => { hour.disabled = freq.disabled = false; };
       freq.oninput = () => {
         const list = document.createElement("div");
         list.id = "intervals";
         const option = document.createElement("div");
         option.dataset.comboboxOption = "";
-        option.textContent = freq.value + " hrs.";
-        option.onclick = () => { freq.value = option.textContent; list.remove(); };
+        const value = freq.value === "once" ? 0 : Number(freq.value);
+        option.textContent = label(value);
+        option.onclick = () => {
+          frequency = value;
+          freq.value = option.textContent;
+          list.remove();
+        };
         list.append(option);
         editor.append(list);
       };
@@ -130,6 +136,15 @@
     separate.frequency = 48;
     await run(separate);
     check(separate.cell.state === "planned", "A manually highlighted square on an off day stays highlighted");
+    const once = mount("once", "Walk");
+    const midnight = { hour: 0, interval: 0 };
+    await run(once, midnight);
+    check(once.frequency === 0 && once.start === at(17) && once.cell.state === "clear",
+      "Once at midnight saves the native frequency and clears the old planned start");
+    await run(once, midnight);
+    check(writes.filter(write => write === "plan once").length === 1, "Once is not saved twice");
+    await run(once, requested);
+    check(once.frequency === 6 && once.start === at(20), "Once can be changed back to a repeating interval");
     rejectSave = true;
     let error;
     try { await run(b); } catch (e) { error = e; }
@@ -145,7 +160,7 @@
     faultHeading.addEventListener("click", () => document.querySelector("#start-time").remove(), { once: true });
     try { await run(fault); } catch (e) { error = e; }
     const unfinished = document.querySelector("#simple-planning-dialog");
-    check(error?.message.includes("repeating schedule") && unfinished && !unfinished.classList.contains("sf-helper-quiet-editor"),
+    check(error?.message.includes("schedule controls") && unfinished && !unfinished.classList.contains("sf-helper-quiet-editor"),
       "A native form that needs attention is visible again");
     unfinished.remove();
     const fluid = mount("fluid", "Fluids");
@@ -182,12 +197,16 @@
     const rows = [a, b, c, charted];
     a.section = "monitoring";
     b.section = c.section = charted.section = "activity";
-    window.SmartFlowHelperBridge = { callPageHelper: async () => ({ patient: "test", sheet: "day1", rows }) };
+    window.SmartFlowHelperBridge = { callPageHelper: async () => ({ patient: "test", sheet: "day1", days: ["day1", "day2"], rows }) };
     document.querySelector('[data-sf-helper-tab="schedule"]').click();
     await new Promise(resolve => setTimeout(resolve));
     const panel = document.querySelector('[data-sf-helper-panel="schedule"]');
     check(Array.from(panel.querySelectorAll("label:not([hidden]) select"), el => el.getAttribute("aria-label")).join() === "Start at,Interval",
       "The only schedule inputs are the new start and interval");
+    const root = document.querySelector("#sf-helper-root");
+    const bounds = () => root.querySelector(".sf-helper-panel").getBoundingClientRect();
+    check(bounds().left === root.getBoundingClientRect().left && bounds().width <= 336,
+      "Compact Schedule stays at the helper’s left edge");
     const selectLines = panel.querySelector("button");
     const box = id => document.querySelector('tr[data-id="' + id + '"] .sf-helper-line-checkbox');
     check(!box("a"), "Checkboxes stay off the sheet until Select lines");
@@ -197,6 +216,19 @@
     check(!box("a").checked && box("b").checked, "Duplicate names select independently");
     check(panel.querySelector(".sf-helper-schedule-summary span").textContent === "Resp. rate, Diet", "Selected names");
     check(!document.querySelector("[id$='-planning-dialog']"), "Picking a line leaves its editor closed");
+    const interval = panel.querySelector('[aria-label="Interval"]');
+    const pick = (input, value) => {
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    check(interval.options[1].text === "Once" && interval.options[2].text === "1 hour" &&
+      interval.options[25].text === "24 hours", "Once precedes all 24 hourly intervals");
+    pick(panel.querySelector('[aria-label="Start at"]'), "0");
+    const apply = panel.querySelector(".sf-helper-button-primary");
+    check(apply.disabled, "An interval is required");
+    pick(interval, "0");
+    await new Promise(resolve => setTimeout(resolve));
+    check(!apply.disabled && bounds().left === root.getBoundingClientRect().left, "Once at midnight enables Apply on the left");
     const oldRow = box("b").closest("tr");
     const newRow = oldRow.cloneNode(true);
     newRow.querySelector("input").remove();
@@ -208,6 +240,17 @@
     selectLines.click();
     check(!box("b").checked && panel.querySelector(".sf-helper-schedule-summary span").textContent === "None",
       "Starting over clears the previous selection");
+    panel.querySelector(".sf-helper-schedule-actions button").click();
+    panel.querySelector(".sf-helper-schedule-modes button:last-child").click();
+    await new Promise(resolve => setTimeout(resolve));
+    const future = panel.querySelector('input[type="checkbox"]');
+    pick(interval, "4");
+    future.click();
+    check(future.checked, "Repeating colors can include later sheets");
+    pick(interval, "0");
+    check(!future.checked && future.disabled, "Once only colors the starting sheet");
+    pick(interval, "1");
+    check(!future.disabled, "Choosing hours restores the later sheets option");
     document.querySelector('[data-sf-helper-tab="vitals"]').click();
     check(!box("b"), "Leaving Schedule removes the boxes");
     document.querySelector("#result").textContent = "Passed";

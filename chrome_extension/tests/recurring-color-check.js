@@ -38,6 +38,8 @@ async function batch(interval, future, duplicate = false) {
 }
 
 (async () => {
+  assert.deepEqual((await batch(0, false)).writes, ["1:15"]);
+  assert.deepEqual(await batch(0, true, true), { writes: ["1:15"], result: "1 cell colored." });
   assert.deepEqual((await batch(4, false)).writes, ["1:15", "1:19", "1:23"]);
   assert.deepEqual((await batch(4, true)).writes,
     ["1:15", "1:19", "1:23", "2:3", "2:7", "2:11", "2:15", "2:19", "2:23"]);

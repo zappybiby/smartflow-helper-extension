@@ -69,15 +69,17 @@
     }
 
     try {
-      for (const id of future ? ids.slice(first) : [origin.sheet]) {
+      for (const id of future && interval > 0 ? ids.slice(first) : [origin.sheet]) {
         if (id !== day.sheet) await goTo(id);
-        const times = slots(day);
+        const targets = [...slots(day).entries()].filter(([, time]) => {
+          if (interval === 0) return time === anchor;
+          return time >= anchor && (time - anchor) % (interval * hourMs) === 0;
+        });
         const dayNumber = ids.indexOf(id) + 1;
         for (const original of selected) {
           const row = sameOrder(original, origin.rows, day.rows);
           if (!row) { unmatched++; continue; }
-          for (const [index, time] of times.entries()) {
-            if (time < anchor || (time - anchor) % (interval * hourMs) !== 0) continue;
+          for (const [index, time] of targets) {
             progress("Day " + dayNumber + " · " + row.name + " · " +
               new Date(time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
             const read = async () => {
