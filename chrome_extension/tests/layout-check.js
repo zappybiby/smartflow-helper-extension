@@ -93,6 +93,37 @@ assert(shortOpen.left >= 62, "short open: helper should move right of the minimi
 assert(shortOpen.panelWidth === 446, "short open: helper should use all available room before the whiteboard table");
 assertNoOverlap("short open", shortOpen, shortTables, shortBugPanel);
 
+const compact = choose({
+  viewport: { width: 1280, height: 720 },
+  open: true,
+  tableRects: desktopTables,
+  bugPanelRects: desktopBugPanel
+});
+
+assert(compact.left === 20 && compact.compact, "tight vertical space should reduce Fluids spacing before moving the panel");
+assert(!desktopOpen.compact, "a tall viewport should leave room for full spacing");
+assertNoOverlap("compact", compact, desktopTables, desktopBugPanel);
+
+const narrow = choose({
+  viewport: { width: 320, height: 600 },
+  margin: 12,
+  open: true,
+  bugPanelRects: desktopBugPanel
+});
+
+assert(narrow.left === 62 && narrow.panelWidth === 246, "a narrow panel should fit beside the feedback button");
+assert(narrow.panelHeight === 576, "shifting beside the feedback button should restore the available height");
+assertNoOverlap("narrow", narrow, [], desktopBugPanel);
+
+const offscreen = choose({
+  viewport: { width: 320, height: 360 },
+  margin: 12,
+  open: true,
+  bugPanelRects: [rect(0, 400, 50, 510)]
+});
+
+assert(offscreen.left === 12 && offscreen.panelHeight === 336, "an offscreen feedback button should not displace the helper");
+
 const minimized = choose({
   viewport: { width: 1200, height: 620 },
   open: false,

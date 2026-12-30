@@ -3,7 +3,6 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "src", "ui.js"), "utf8");
-const cssSource = fs.readFileSync(path.join(__dirname, "..", "src", "ui.css"), "utf8");
 const instrumentedSource = source.replace(
   /\}\)\(\);\s*$/,
   [
@@ -11,7 +10,7 @@ const instrumentedSource = source.replace(
     "  applyPageNavigation: applyPageNavigation,",
     "  currentRouteKey: currentRouteKey,",
     "  handleLocationChange: handleLocationChange,",
-    "  renderFluidSummary: renderFluidSummary,",
+    "  buildFluidsPanel: buildFluidsPanel,",
     "  refreshFluids: refreshFluids,",
     "  refreshVitals: refreshVitals,",
     "  refreshActiveTab: refreshActiveTab,",
@@ -65,6 +64,17 @@ const document = {
   hidden: false,
   readyState: "loading",
   documentElement: {},
+  createElement(tag) {
+    return {
+      tag, children: [], listeners: {},
+      appendChild(child) { this.children.push(child); },
+      setAttribute(name, value) {
+        if (name === "id") elements["#" + value] = this;
+      },
+      toggleAttribute(name, enabled) { this[name] = enabled; },
+      addEventListener(name, listener) { this.listeners[name] = listener; }
+    };
+  },
   addEventListener(name, callback) {
     documentListeners[name] = callback;
   },
@@ -126,52 +136,15 @@ assert(source.indexOf('aria-label": "Minimize Smart Flow Helper"') !== -1, "the 
 assert(source.indexOf("setInterval") === -1, "navigation refresh should not poll");
 assert(source.indexOf('addEventListener("currententrychange"') !== -1, "pushState navigation should be observed");
 assert(source.indexOf('addEventListener("popstate"') !== -1, "history navigation should have a fallback");
-assert(
-  source.indexOf('text: "Patient"') < source.indexOf('text: "Maintenance"') &&
-    source.indexOf('text: "Maintenance"') < source.indexOf('text: "Target"'),
-  "the fluids tab should read from patient context to maintenance and then target"
-);
-assert(
-  source.indexOf('buildRateRow("Using", "sf-helper-maintenance-calculation")') !== -1,
-  "maintenance should identify the formula used for its results"
-);
-assert(
-  source.indexOf('buildRateRow("Using", "sf-helper-target-calculation")') !== -1,
-  "target should identify the values used for its results"
-);
-assert(
-  /\.sf-helper-fluid-grid\s*\{[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;/s.test(cssSource),
-  "the fluids tab should use one compact vertical flow without an internal scrollbar"
-);
-assert(
-  !/\.sf-helper-fluid-grid\s*\{[^}]*overflow-y:\s*auto;/s.test(cssSource),
-  "the fluids tab should not require vertical scrolling"
-);
-assert(
-  source.includes('className: "sf-helper-pane sf-helper-fluid-pane sf-helper-fluid-maintenance"') &&
-    source.includes('className: "sf-helper-pane sf-helper-fluid-pane sf-helper-fluid-target"'),
-  "fluids should use the same pane structure as the other tabs"
-);
-assert(
-  source.includes('className: "sf-helper-fluid-mode-tabs"') &&
-    cssSource.includes(".sf-helper-fluid-mode-option:has(input:checked)"),
-  "the maintenance formula selector should use a compact segmented control"
-);
-assert(
-  /\.sf-helper-fluid-result-grid \.sf-helper-summary-item\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*space-between;/s.test(cssSource),
-  "hourly and daily results should read as compact label-value pairs"
-);
-[
-  "Used in both calculations below",
-  "Choose one formula; both results use the patient weight above.",
-  "Enter either target; the other field updates automatically.",
-  "Maintenance estimate",
-  "Custom fluid target"
-].forEach((copy) => {
-  assert(!source.includes(copy), "fluids should omit explanatory copy: " + copy);
-});
-assert(!source.includes("sf-helper-fluid-step"), "fluids should not use numbered step markers");
-assert(source.indexOf('"Maint / day"') === -1, "maintenance outputs should not be mixed into patient details");
+const fluidsPanel = ui.buildFluidsPanel();
+const [patient, targets, results] = fluidsPanel.children;
+assert(fluidsPanel.children.length === 3, "Fluids should only show patient details, targets and results");
+assert(patient.children.length === 2, "the patient row should show weight and species");
+assert(targets.children.length === 2 && results.children.length === 2, "one pair of targets should produce one pair of results");
+assert(targets.children[0].children[0].textContent === "Hourly target" &&
+  results.children[0].children[0].textContent === "Pump rate", "the hourly column should lead with the pump rate below it");
+assert(targets.children[1].children[0].textContent === "Daily target" &&
+  results.children[1].children[0].textContent === "Daily volume", "the daily column should show the total volume");
 
 const originalRouteKey = ui.currentRouteKey();
 location.search = "?page=2";
@@ -232,8 +205,10 @@ async function checkStaleAsyncResults() {
   const newFluids = deferred();
   let fluidsRequest = oldFluids;
 
-  window.SmartFlowHelperBridge.callPageHelper = function (method) {
+  let requestedTarget;
+  window.SmartFlowHelperBridge.callPageHelper = function (method, args) {
     assert(method === "getFluidRateSummary", "the fluids check should request a fluid summary");
+    requestedTarget = args[0];
     return fluidsRequest.promise;
   };
 
@@ -246,20 +221,11 @@ async function checkStaleAsyncResults() {
         weightKg: 10,
         weightKgText: "10 kg"
       },
-      maintenance: {
-        available: true,
-        formula: "60 mL/kg/day",
-        mlPerDayText: "600 mL/day",
-        mlPerHourText: "25 mL/hr",
-        mode: "default"
-      },
       target: {
         mlPerDayText: "900 mL/day",
         mlPerHourText: "38 mL/hr",
         mlPerKgDay: 90,
-        mlPerKgDayText: "90 mL/kg/day",
         mlPerKgHour: 3.75,
-        mlPerKgHourText: "3.8 mL/kg/hr",
         mode: "day"
       }
     };
@@ -278,58 +244,44 @@ async function checkStaleAsyncResults() {
 
   assert(ui.state.fluids.summary.marker === "new", "stale fluids should not replace the current summary");
 
-  [
-    "#sf-helper-fluid-weight",
-    "#sf-helper-fluid-species",
-    "#sf-helper-maintenance-day",
-    "#sf-helper-maintenance-hour",
-    "#sf-helper-maintenance-calculation",
-    "#sf-helper-target-calculation",
-    "#sf-helper-target-day",
-    "#sf-helper-target-hour"
-  ].forEach((selector) => {
-    elements[selector] = { textContent: "" };
-  });
-  elements["#sf-helper-fluid-target-day"] = { value: "" };
-  elements["#sf-helper-fluid-target-hour"] = { value: "" };
+  const day = elements["#sf-helper-fluid-target-day"];
+  const hour = elements["#sf-helper-fluid-target-hour"];
+  const pump = elements["#sf-helper-target-hour"];
+  const volume = elements["#sf-helper-target-day"];
+  const status = elements["#sf-helper-status"] = { classList: { toggle() {} } };
+  assert(day.value === "90" && hour.value === "3.8", "the hourly field should reflect the daily target");
+  assert(hour["data-rounded"] && !day["data-rounded"], "only the rounded conversion should be marked approximate");
+  assert(pump.textContent === "38 mL/hr" && volume.textContent === "900 mL/day", "results should use the target only");
 
-  ui.renderFluidSummary(fluidSummary("visible"));
+  const summary = fluidSummary("edited");
+  summary.patient.species = null;
+  summary.target = {
+    mode: "hour", mlPerKgDay: 50.4, mlPerKgHour: 2.1, mlPerHourText: "21 mL/hr", mlPerDayText: "504 mL/day"
+  };
+  fluidsRequest = { promise: Promise.resolve(summary) };
+  hour.valueAsNumber = 2.1;
+  hour.listeners.input();
+  await fluidsRequest.promise;
+  assert(requestedTarget.mlKgHour === 2.1 && day.value === "50", "editing the hourly target should update the daily field");
+  assert(!hour["data-rounded"] && day["data-rounded"], "the rounding marker should follow the calculated field");
+  assert(pump.textContent === "21 mL/hr" && volume.textContent === "504 mL/day", "the exact hourly rate should drive results");
+  assert(!status.textContent, "a missing species should not prevent weight based calculations");
+  await ui.refreshFluids();
+  assert(requestedTarget.mode === "hour" && requestedTarget.mlKgHour === 2.1, "Refresh should not recalculate from a rounded field");
 
-  assert(
-    elements["#sf-helper-maintenance-calculation"].textContent === "10 kg × 60 mL/kg/day",
-    "maintenance should show the patient weight and selected formula together"
-  );
-  assert(
-    elements["#sf-helper-target-calculation"].textContent ===
-      "10 kg × 90 mL/kg/day = 3.8 mL/kg/hr",
-    "custom target should show the active and equivalent target values"
-  );
-  assert(
-    elements["#sf-helper-maintenance-hour"].textContent === "25 mL/hr" &&
-      elements["#sf-helper-maintenance-day"].textContent === "600 mL/day",
-    "maintenance results should remain visible in their own section"
-  );
-  assert(
-    elements["#sf-helper-target-hour"].textContent === "38 mL/hr" &&
-      elements["#sf-helper-target-day"].textContent === "900 mL/day",
-    "custom target results should remain visible in their own section"
-  );
+  for (const invalid of [NaN, 0, -10]) {
+    day.valueAsNumber = invalid;
+    day.listeners.input();
+    await fluidsRequest.promise;
+    assert(hour.value === "" && pump.textContent === "—" && volume.textContent === "—", "invalid edits should clear stale rates");
+  }
 
-  const bodyWeightSummary = fluidSummary("body-weight");
-  bodyWeightSummary.maintenance.mode = "bodyWeight";
-  bodyWeightSummary.maintenance.formula = "132 * BW(kg)^0.75";
-  bodyWeightSummary.target.mode = "hour";
-  ui.renderFluidSummary(bodyWeightSummary);
-
-  assert(
-    elements["#sf-helper-maintenance-calculation"].textContent === "132 × (10 kg)^0.75",
-    "weight-based maintenance should substitute the visible patient weight into its formula"
-  );
-  assert(
-    elements["#sf-helper-target-calculation"].textContent ===
-      "10 kg × 3.8 mL/kg/hr = 90 mL/kg/day",
-    "the last-edited hourly target should lead the custom calculation"
-  );
+  day.valueAsNumber = 90;
+  fluidsRequest = { promise: Promise.resolve(fluidSummary("recovered")) };
+  day.listeners.input();
+  await fluidsRequest.promise;
+  assert(requestedTarget.mlKgDay === 90 && hour.value === "3.8", "a valid daily target should restore the hourly field");
+  assert(pump.textContent === "38 mL/hr" && volume.textContent === "900 mL/day", "a valid edit should restore both results");
 }
 
 async function checkAsyncNavigationReadiness() {

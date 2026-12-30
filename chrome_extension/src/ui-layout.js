@@ -5,8 +5,9 @@
   var NARROW_MARGIN = 12;
   var GAP = 12;
   var DEFAULT_PANEL_WIDTH = 468;
-  var MIN_PANEL_WIDTH = 300;
+  var MIN_PANEL_WIDTH = 240;
   var MIN_PANEL_HEIGHT = 300;
+  var COMPACT_PANEL_HEIGHT = 360;
   var DEFAULT_PANEL_MAX_HEIGHT = 620;
 
   var WHITEBOARD_TABLE_SELECTORS = [
@@ -105,7 +106,7 @@
     var topLimit = 0;
 
     bugPanelRects.forEach(function (bugPanelRect) {
-      if (!horizontallyOverlaps(left, width, bugPanelRect, 0)) {
+      if (bugPanelRect.top >= viewport.height - bottom || !horizontallyOverlaps(left, width, bugPanelRect, 0)) {
         return;
       }
 
@@ -183,13 +184,10 @@
       placementCandidate.maxHeight < MIN_PANEL_HEIGHT &&
       bugPanelRects.length
     ) {
-      var shiftedLeft = Math.min(
-        rightOfBugPanels(margin, bugPanelRects),
-        Math.max(margin, viewport.width - desiredWidth - margin)
-      );
+      var shiftedLeft = rightOfBugPanels(margin, bugPanelRects);
       var shiftedCandidate = candidate(shiftedLeft);
 
-      if (shiftedCandidate.width >= Math.min(MIN_PANEL_WIDTH, desiredWidth)) {
+      if (shiftedCandidate.width >= MIN_PANEL_WIDTH && shiftedCandidate.maxHeight > placementCandidate.maxHeight) {
         placementCandidate = shiftedCandidate;
       }
     }
@@ -203,7 +201,7 @@
       panelWidth: Math.round(placementCandidate.width),
       panelHeight: Math.round(placementCandidate.height),
       panelMaxHeight: Math.round(placementCandidate.maxHeight),
-      compact: false,
+      compact: options.open && placementCandidate.maxHeight < COMPACT_PANEL_HEIGHT,
       rect: rect,
       collisions: collisions
     };

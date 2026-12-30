@@ -50,10 +50,18 @@
 </head>
 <body>
   <div class="bug-panel"></div>
+  <div id="patient-table" hidden>
+    <div class="patient-card-container">
+      <span class="patient-tag">17.7 kg</span>
+      <span class="patient-card-basic-info">Dog</span>
+    </div>
+  </div>
   <table id="flowsheetTable">
     <tbody id="fixture-flowsheet-body"></tbody>
   </table>
 
+  <script src="../src/value-parsers.js"></script>
+  <script src="../src/smartflow-reader.js"></script>
   <script>
     (function () {
       "use strict";
@@ -73,40 +81,17 @@
       });
 
       window.SmartFlowHelperBridge = {
-        callPageHelper: function (method) {
+        callPageHelper: function (method, args) {
           if (method.indexOf("format") === 0) {
             return Promise.resolve("");
           }
 
           if (method === "getFluidRateSummary") {
-            return Promise.resolve({
-              patient: {
-                weightKg: 27.8,
-                weightKgText: "27.8 kg",
-                weight: {
-                  text: "27.8 kg"
-                },
-                species: {
-                  normalized: "dog"
-                }
-              },
-              maintenance: {
-                available: true,
-                mlPerDayText: "1668 mL/day",
-                mlPerHourText: "70 mL/hr",
-                formula: "60 mL/kg/day",
-                mode: "default"
-              },
-              target: {
-                mlPerKgDay: 90,
-                mlPerKgHour: 3.75,
-                mode: "day",
-                mlPerKgDayText: "90 mL/kg/day",
-                mlPerKgHourText: "3.8 mL/kg/hr",
-                mlPerDayText: "2502 mL/day",
-                mlPerHourText: "104 mL/hr"
-              }
-            });
+            return Promise.resolve(window.SmartFlowExt.getFluidRateSummary(args[0]));
+          }
+
+          if (method === "getScheduleSheet") {
+            return Promise.resolve({ rows: [] });
           }
 
           return Promise.resolve([]);

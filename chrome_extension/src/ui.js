@@ -20,10 +20,8 @@
       formattedText: ""
     },
     fluids: {
-      maintenanceMode: "default",
-      targetMlKgDay: 90,
-      targetMlKgHour: 90 / 24,
       targetMode: "day",
+      targetValue: 90,
       summary: null,
       requestSeq: 0
     },
@@ -743,130 +741,46 @@
     return String(Math.round(value));
   }
 
-  function readPositiveNumber(selector, fallback) {
-    var input = document.querySelector(selector);
-    var value = input ? Number(input.value) : fallback;
-
-    if (!Number.isFinite(value) || value <= 0) {
-      return fallback;
-    }
-
-    return value;
-  }
-
-  function getFluidTargetInputValue() {
-    var mode = state.fluids.targetMode;
-    var mlKgDay = readPositiveNumber("#sf-helper-fluid-target-day", state.fluids.targetMlKgDay);
-    var mlKgHour = readPositiveNumber("#sf-helper-fluid-target-hour", state.fluids.targetMlKgHour);
-    var maintenanceModeInput = document.querySelector("input[name='sf-helper-maintenance-mode']:checked");
-    var maintenanceMode = maintenanceModeInput ? maintenanceModeInput.value : state.fluids.maintenanceMode;
-
-    if (document.activeElement && document.activeElement.id === "sf-helper-fluid-target-hour") {
-      mode = "hour";
-    } else if (document.activeElement && document.activeElement.id === "sf-helper-fluid-target-day") {
-      mode = "day";
-    }
-
-    return {
-      maintenanceMode: maintenanceMode === "bodyWeight" ? "bodyWeight" : "default",
-      mode: mode,
-      mlKgDay: mlKgDay,
-      mlKgHour: mlKgHour
-    };
-  }
-
   function renderFluidSummary(summary) {
     state.fluids.summary = summary || null;
 
-    var dayInput = document.querySelector("#sf-helper-fluid-target-day");
-    var hourInput = document.querySelector("#sf-helper-fluid-target-hour");
+    var patient = summary && summary.patient;
+    var hasWeight = patient && patient.weightKg > 0;
+    var target = summary && state.fluids.targetValue > 0 ? summary.target : null;
+    var linkedMode = state.fluids.targetMode === "day" ? "hour" : "day";
+    var linkedInput = document.querySelector("#sf-helper-fluid-target-" + linkedMode);
 
-    if (summary && summary.target) {
-      state.fluids.maintenanceMode = summary.maintenance && summary.maintenance.mode ?
-        summary.maintenance.mode :
-        state.fluids.maintenanceMode;
-      state.fluids.targetMlKgDay = summary.target.mlPerKgDay;
-      state.fluids.targetMlKgHour = summary.target.mlPerKgHour;
-      state.fluids.targetMode = summary.target.mode || state.fluids.targetMode;
-
-      if (dayInput && document.activeElement !== dayInput) {
-        dayInput.value = formatInputNumber(summary.target.mlPerKgDay, "day");
-      }
-
-      if (hourInput && document.activeElement !== hourInput) {
-        hourInput.value = formatInputNumber(summary.target.mlPerKgHour, "hour");
-      }
+    if (linkedInput) {
+      var linkedValue = target && (linkedMode === "hour" ? target.mlPerKgHour : target.mlPerKgDay);
+      linkedInput.value = formatInputNumber(linkedValue, linkedMode);
+      var rounded = linkedInput.value !== "" && Number(linkedInput.value) !== linkedValue;
+      linkedInput.toggleAttribute("data-rounded", rounded);
+      linkedInput.title = rounded ? "Rounded equivalent of the other target" : "";
     }
 
-    if (!summary || !summary.patient) {
-      setElementText("#sf-helper-fluid-weight", "Unavailable");
-      setElementText("#sf-helper-fluid-species", "Unavailable");
-      setElementText("#sf-helper-maintenance-day", "");
-      setElementText("#sf-helper-maintenance-hour", "");
-      setElementText("#sf-helper-maintenance-calculation", "");
-      setElementText("#sf-helper-target-calculation", "");
-      setElementText("#sf-helper-target-day", "");
-      setElementText("#sf-helper-target-hour", "");
+    setElementText("#sf-helper-fluid-weight", hasWeight ? patient.weightKgText : "—");
+    setElementText("#sf-helper-fluid-species", speciesText(summary) || "—");
+    setElementText("#sf-helper-target-hour", hasWeight && target ? target.mlPerHourText : "—");
+    setElementText("#sf-helper-target-day", hasWeight && target ? target.mlPerDayText : "—");
+
+    if (!patient) {
       setStatus("Patient details unavailable.", true);
-      return;
-    }
-
-    var weightText = summary.patient.weightKgText || summary.patient.weight.text || "Unavailable";
-    var maintenanceFormula = summary.maintenance.formula || "";
-    var maintenanceCalculation = "";
-    var primaryTargetRate = summary.target.mode === "hour" ?
-      summary.target.mlPerKgHourText :
-      summary.target.mlPerKgDayText;
-    var equivalentTargetRate = summary.target.mode === "hour" ?
-      summary.target.mlPerKgDayText :
-      summary.target.mlPerKgHourText;
-    var targetCalculation = "";
-
-    if (maintenanceFormula && weightText !== "Unavailable") {
-      if (maintenanceFormula.indexOf("BW(kg)") !== -1) {
-        maintenanceCalculation = maintenanceFormula
-          .replace("BW(kg)", "(" + weightText + ")")
-          .replace(" * ", " × ");
-      } else {
-        maintenanceCalculation = weightText + " × " + maintenanceFormula;
-      }
-    }
-
-    if (primaryTargetRate && weightText !== "Unavailable") {
-      targetCalculation = weightText + " × " + primaryTargetRate;
-
-      if (equivalentTargetRate) {
-        targetCalculation += " = " + equivalentTargetRate;
-      }
-    }
-
-    setElementText("#sf-helper-fluid-weight", weightText);
-    setElementText("#sf-helper-fluid-species", speciesText(summary) || "Unavailable");
-    setElementText("#sf-helper-maintenance-day", summary.maintenance.mlPerDayText || "");
-    setElementText("#sf-helper-maintenance-hour", summary.maintenance.mlPerHourText || "");
-    setElementText("#sf-helper-maintenance-calculation", maintenanceCalculation);
-    setElementText("#sf-helper-target-calculation", targetCalculation);
-    setElementText("#sf-helper-target-day", summary.target.mlPerDayText || "");
-    setElementText("#sf-helper-target-hour", summary.target.mlPerHourText || "");
-
-    if (!summary.patient.weightKg) {
+    } else if (!hasWeight) {
       setStatus("Patient weight unavailable.", true);
-    } else if (!summary.maintenance.available) {
-      setStatus("Patient species unavailable.", true);
+    } else if (!target) {
+      setStatus("Enter a target greater than zero.", true);
     } else {
       setStatus("", false);
     }
   }
 
   function refreshFluids() {
-    var target = getFluidTargetInputValue();
+    var target = state.fluids.targetMode === "hour" ?
+      { mode: "hour", mlKgHour: state.fluids.targetValue } :
+      { mode: "day", mlKgDay: state.fluids.targetValue };
     var requestSeq = ++state.fluids.requestSeq;
     var contextGeneration = state.pageContext.generation;
 
-    state.fluids.targetMlKgDay = target.mlKgDay;
-    state.fluids.targetMlKgHour = target.mlKgHour;
-    state.fluids.targetMode = target.mode;
-    state.fluids.maintenanceMode = target.maintenanceMode;
     setStatus("Reading patient details...", false);
 
     return helperCall("getFluidRateSummary", [target]).then(function (summary) {
@@ -934,12 +848,12 @@
         spellcheck: "false"
       }
     });
-    var actions = createElement("div", { className: "sf-helper-pane-actions" });
     var copyButton = createElement("button", {
       className: "sf-helper-button sf-helper-button-primary",
       text: "Copy",
       attrs: {
         id: "sf-helper-" + prefix + "-copy",
+        "aria-label": "Copy " + title,
         type: "button",
         disabled: "disabled"
       }
@@ -949,11 +863,10 @@
       copyMetric(type);
     });
 
-    actions.appendChild(copyButton);
+    header.appendChild(copyButton);
     pane.appendChild(header);
     pane.appendChild(list);
     pane.appendChild(output);
-    pane.appendChild(actions);
 
     return pane;
   }
@@ -995,23 +908,6 @@
     return tab;
   }
 
-  function buildRateRow(label, valueId) {
-    var row = createElement("div", { className: "sf-helper-rate-row" });
-
-    row.appendChild(createElement("div", {
-      className: "sf-helper-rate-label",
-      text: label
-    }));
-    row.appendChild(createElement("div", {
-      className: "sf-helper-rate-value",
-      attrs: {
-        id: valueId
-      }
-    }));
-
-    return row;
-  }
-
   function buildSummaryItem(label, valueId) {
     var stat = createElement("div", { className: "sf-helper-summary-item" });
 
@@ -1027,38 +923,6 @@
     }));
 
     return stat;
-  }
-
-  function buildMaintenanceModeOption(value, title) {
-    var label = createElement("label", { className: "sf-helper-fluid-mode-option" });
-    var input = createElement("input", {
-      attrs: {
-        type: "radio",
-        name: "sf-helper-maintenance-mode",
-        value: value
-      }
-    });
-
-    if (state.fluids.maintenanceMode === value) {
-      input.checked = true;
-    }
-
-    input.addEventListener("change", function () {
-      if (!input.checked) {
-        return;
-      }
-
-      state.fluids.maintenanceMode = value;
-      refreshFluids();
-    });
-
-    label.appendChild(input);
-    label.appendChild(createElement("span", {
-      className: "sf-helper-fluid-mode-label",
-      text: title
-    }));
-
-    return label;
   }
 
   function buildVitalsPanel() {
@@ -1089,6 +953,38 @@
     return panel;
   }
 
+  function buildFluidTarget(mode, label, unit) {
+    var field = createElement("label", { className: "sf-helper-target-field" });
+    var control = createElement("span", { className: "sf-helper-target-control" });
+    var input = createElement("input", {
+      attrs: {
+        id: "sf-helper-fluid-target-" + mode,
+        type: "number",
+        inputmode: "decimal",
+        min: mode === "hour" ? "0.1" : "1",
+        step: mode === "hour" ? "0.1" : "1"
+      }
+    });
+
+    if (mode === state.fluids.targetMode) {
+      input.value = String(state.fluids.targetValue);
+    }
+
+    input.addEventListener("input", function () {
+      input.toggleAttribute("data-rounded", false);
+      input.title = "";
+      state.fluids.targetMode = mode;
+      state.fluids.targetValue = input.valueAsNumber;
+      refreshFluids();
+    });
+
+    field.appendChild(createElement("span", { text: label }));
+    control.appendChild(input);
+    control.appendChild(createElement("span", { className: "sf-helper-field-unit", text: unit }));
+    field.appendChild(control);
+    return field;
+  }
+
   function buildFluidsPanel() {
     var panel = createElement("div", {
       className: "sf-helper-tab-panel",
@@ -1099,116 +995,23 @@
         hidden: "hidden"
       }
     });
-    var grid = createElement("div", { className: "sf-helper-fluid-grid" });
-    var summary = createElement("section", { className: "sf-helper-fluid-patient" });
-    var summaryGrid = createElement("div", { className: "sf-helper-fluid-summary-grid" });
-    var maintenance = createElement("section", {
-      className: "sf-helper-pane sf-helper-fluid-pane sf-helper-fluid-maintenance"
-    });
-    var maintenanceHeader = createElement("div", { className: "sf-helper-pane-header" });
-    var maintenanceMode = createElement("div", {
-      className: "sf-helper-fluid-mode-tabs",
-      attrs: {
-        role: "radiogroup",
-        "aria-label": "Maintenance formula"
-      }
-    });
-    var maintenanceResults = createElement("div", { className: "sf-helper-fluid-result-grid" });
-    var target = createElement("section", {
-      className: "sf-helper-pane sf-helper-fluid-pane sf-helper-fluid-target"
-    });
-    var targetHeader = createElement("div", { className: "sf-helper-pane-header" });
-    var targetInputs = createElement("div", { className: "sf-helper-target-inputs" });
-    var targetDayField = createElement("label", { className: "sf-helper-field sf-helper-target-field" });
-    var targetHourField = createElement("label", { className: "sf-helper-field sf-helper-target-field" });
-    var targetResults = createElement("div", { className: "sf-helper-fluid-result-grid" });
-    var targetDayInput = createElement("input", {
-      className: "sf-helper-number-input",
-      attrs: {
-        id: "sf-helper-fluid-target-day",
-        type: "number",
-        min: "1",
-        step: "1",
-        value: String(state.fluids.targetMlKgDay)
-      }
-    });
-    var targetHourInput = createElement("input", {
-      className: "sf-helper-number-input",
-      attrs: {
-        id: "sf-helper-fluid-target-hour",
-        type: "number",
-        min: "0.1",
-        step: "0.1",
-        value: formatInputNumber(state.fluids.targetMlKgHour, "hour")
-      }
+    var patient = createElement("div", { className: "sf-helper-fluid-patient" });
+    var targets = createElement("div", { className: "sf-helper-target-inputs" });
+    var results = createElement("div", {
+      className: "sf-helper-fluid-results",
+      attrs: { role: "status", "aria-atomic": "true" }
     });
 
-    summary.appendChild(createElement("h2", {
-      className: "sf-helper-pane-title",
-      text: "Patient"
-    }));
-    summaryGrid.appendChild(buildSummaryItem("Weight", "sf-helper-fluid-weight"));
-    summaryGrid.appendChild(buildSummaryItem("Species", "sf-helper-fluid-species"));
-    summary.appendChild(summaryGrid);
+    patient.appendChild(buildSummaryItem("Weight", "sf-helper-fluid-weight"));
+    patient.appendChild(buildSummaryItem("Species", "sf-helper-fluid-species"));
+    targets.appendChild(buildFluidTarget("hour", "Hourly target", "mL/kg/hr"));
+    targets.appendChild(buildFluidTarget("day", "Daily target", "mL/kg/day"));
+    results.appendChild(buildSummaryItem("Pump rate", "sf-helper-target-hour"));
+    results.appendChild(buildSummaryItem("Daily volume", "sf-helper-target-day"));
 
-    maintenanceHeader.appendChild(createElement("h2", {
-      className: "sf-helper-pane-title",
-      text: "Maintenance"
-    }));
-    maintenanceMode.appendChild(buildMaintenanceModeOption("default", "Standard"));
-    maintenanceMode.appendChild(buildMaintenanceModeOption("bodyWeight", "Weight-based"));
-    maintenance.appendChild(maintenanceHeader);
-    maintenance.appendChild(maintenanceMode);
-    maintenance.appendChild(buildRateRow("Using", "sf-helper-maintenance-calculation"));
-    maintenanceResults.appendChild(buildSummaryItem("Hourly", "sf-helper-maintenance-hour"));
-    maintenanceResults.appendChild(buildSummaryItem("Daily", "sf-helper-maintenance-day"));
-    maintenance.appendChild(maintenanceResults);
-
-    targetHeader.appendChild(createElement("h2", {
-      className: "sf-helper-pane-title",
-      text: "Target"
-    }));
-    targetDayField.appendChild(createElement("span", {
-      className: "sf-helper-field-label",
-      text: "Daily"
-    }));
-    targetDayField.appendChild(createElement("span", {
-      className: "sf-helper-field-unit",
-      text: "mL/kg/day"
-    }));
-    targetDayField.appendChild(targetDayInput);
-    targetHourField.appendChild(createElement("span", {
-      className: "sf-helper-field-label",
-      text: "Hourly"
-    }));
-    targetHourField.appendChild(createElement("span", {
-      className: "sf-helper-field-unit",
-      text: "mL/kg/hr"
-    }));
-    targetHourField.appendChild(targetHourInput);
-    targetInputs.appendChild(targetDayField);
-    targetInputs.appendChild(targetHourField);
-    target.appendChild(targetHeader);
-    target.appendChild(targetInputs);
-    target.appendChild(buildRateRow("Using", "sf-helper-target-calculation"));
-    targetResults.appendChild(buildSummaryItem("Pump rate", "sf-helper-target-hour"));
-    targetResults.appendChild(buildSummaryItem("Daily", "sf-helper-target-day"));
-    target.appendChild(targetResults);
-
-    targetDayInput.addEventListener("input", function () {
-      state.fluids.targetMode = "day";
-      refreshFluids();
-    });
-    targetHourInput.addEventListener("input", function () {
-      state.fluids.targetMode = "hour";
-      refreshFluids();
-    });
-
-    grid.appendChild(summary);
-    grid.appendChild(maintenance);
-    grid.appendChild(target);
-    panel.appendChild(grid);
-
+    panel.appendChild(patient);
+    panel.appendChild(targets);
+    panel.appendChild(results);
     return panel;
   }
 
@@ -1225,18 +1028,18 @@
     var pane = createElement("section", { className: "sf-helper-pane sf-helper-notes-pane" });
     var header = createElement("div", { className: "sf-helper-pane-header" });
     var output = createElement("textarea", {
-      className: "sf-helper-output sf-helper-notes-output",
+      className: "sf-helper-output",
       attrs: {
         id: "sf-helper-notes-output",
         spellcheck: "false"
       }
     });
-    var actions = createElement("div", { className: "sf-helper-pane-actions" });
     var copyButton = createElement("button", {
       className: "sf-helper-button sf-helper-button-primary",
-      text: "Copy to Clipboard",
+      text: "Copy",
       attrs: {
         id: "sf-helper-notes-copy",
+        "aria-label": "Copy notes",
         type: "button",
         disabled: "disabled"
       }
@@ -1256,10 +1059,9 @@
 
     copyButton.addEventListener("click", copyNotes);
 
-    actions.appendChild(copyButton);
+    header.appendChild(copyButton);
     pane.appendChild(header);
     pane.appendChild(output);
-    pane.appendChild(actions);
     panel.appendChild(pane);
 
     return panel;
@@ -1285,12 +1087,12 @@
         readonly: "readonly"
       }
     });
-    var actions = createElement("div", { className: "sf-helper-pane-actions" });
     var copyButton = createElement("button", {
       className: "sf-helper-button sf-helper-button-primary",
       text: "Copy",
       attrs: {
         id: "sf-helper-controlled-copy",
+        "aria-label": "Copy controlled medication schedule",
         type: "button",
         disabled: "disabled"
       }
@@ -1310,10 +1112,9 @@
 
     copyButton.addEventListener("click", copyControlledSchedule);
 
-    actions.appendChild(copyButton);
+    header.appendChild(copyButton);
     pane.appendChild(header);
     pane.appendChild(output);
-    pane.appendChild(actions);
     panel.appendChild(pane);
 
     return panel;
